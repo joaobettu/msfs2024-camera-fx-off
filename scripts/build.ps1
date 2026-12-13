@@ -8,8 +8,9 @@ Runs at below-normal priority, which the compiler processes inherit, so a runnin
 #>
 param(
   [switch]$Tests,
-  # ReShade with full add-on support, copied next to the fixture (only read). By default, the dxgi.dll in the game folder,
-  # which is found in the Steam libraries unless -GamePath gives it.
+  # ReShade with full add-on support, copied next to the fixture as dxgi.dll (only read). By default, the dxgi.dll in the
+  # game folder, or its ReShade64.dll when another program (such as OptiScaler) is the dxgi.dll and loads ReShade itself.
+  # The game folder is found in the Steam libraries unless -GamePath gives it.
   [string]$ReShadeDll = '',
   [string]$GamePath = ''
 )
@@ -79,8 +80,12 @@ Invoke-Tool 'cl' ($common + @("/I$gen", "/Fo$obj\fixture.obj", "/Fd$obj\fixture_
 # The fixture runs inside a real ReShade: a copy of its dxgi.dll, a minimal ReShade.ini (no effects, no update check) and the add-on.
 if (-not $ReShadeDll) {
   if (-not $GamePath) { $GamePath = Find-GamePath }
-  $ReShadeDll = Join-Path $GamePath 'dxgi.dll'
+  $ReShadeDll = @('dxgi.dll', 'ReShade64.dll') | ForEach-Object { Join-Path $GamePath $_ } |
+    Where-Object { (Test-Path -LiteralPath $_) -and (Get-Item -LiteralPath $_).VersionInfo.ProductName -eq 'ReShade' } | Select-Object -First 1
+  if (-not $ReShadeDll) { throw "no ReShade dxgi.dll or ReShade64.dll in $GamePath (pass -ReShadeDll)" }
 }
+if ((Get-Item -LiteralPath $ReShadeDll).VersionInfo.ProductName -ne 'ReShade') { throw "$ReShadeDll is not ReShade" }
+Write-Host "ReShade for the fixture: $ReShadeDll"
 Copy-Item -LiteralPath $ReShadeDll -Destination "$fixtureDir\dxgi.dll" -Force
 Copy-Item -LiteralPath "$build\msfs2024-camera-fx-off.addon64" -Destination $fixtureDir -Force
 [IO.File]::WriteAllLines("$fixtureDir\ReShade.ini", @(
